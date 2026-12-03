@@ -90,5 +90,39 @@ fn secret_key_is_owner_only() {
         .mode();
     assert_eq!(mode & 0o777, 0o600);
 
+    // A key made by an older version (world-readable) must be tightened on --force.
+    let key = dir.join("dave.pqkey");
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(pqvault(&dir, &["keygen", "dave", "--force"])
+        .status
+        .success());
+    let mode = fs::metadata(&key).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn keygen_force_keeps_old_pair_if_public_key_is_in_use() {
+    let dir = temp_dir("locked");
+    assert!(pqvault(&dir, &["keygen", "erin"]).status.success());
+    let old_key = fs::read(dir.join("erin.pqkey")).unwrap();
+    // Another program holding the public key open without sharing blocks deletion.
+    let lock = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("erin.pqpub"))
+            .unwrap()
+    };
+
+    assert!(!pqvault(&dir, &["keygen", "erin", "--force"])
+        .status
+        .success());
+    assert_eq!(fs::read(dir.join("erin.pqkey")).unwrap(), old_key);
+
+    drop(lock);
     fs::remove_dir_all(&dir).unwrap();
 }

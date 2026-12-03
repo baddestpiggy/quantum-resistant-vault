@@ -112,16 +112,19 @@ fn keygen(name: &Path, force: bool) -> Result<()> {
     let secret = SecretKey::generate();
     let pub_path = append_ext(name, "pqpub");
     let key_path = append_ext(name, "pqkey");
-    // Check both paths first so a clash never leaves half a key pair behind.
-    if !force {
-        for p in [&key_path, &pub_path] {
-            if p.exists() {
+    // Clear the way before writing anything, public key first: if a removal
+    // fails, the old secret key is still there. New files are then created
+    // fresh, so the secret key always gets owner-only permissions.
+    for p in [&pub_path, &key_path] {
+        if p.exists() {
+            if !force {
                 bail!("{} already exists (use --force to overwrite)", p.display());
             }
+            fs::remove_file(p).with_context(|| format!("removing {}", p.display()))?;
         }
     }
-    write_new(&key_path, &secret.to_bytes(), force, true)?;
-    write_new(&pub_path, &secret.public_key().to_bytes(), force, false)?;
+    write_new(&key_path, &secret.to_bytes(), false, true)?;
+    write_new(&pub_path, &secret.public_key().to_bytes(), false, false)?;
     println!(
         "Key id:      {}",
         vault::to_hex(&secret.public_key().key_id())
@@ -166,7 +169,8 @@ fn read(path: &Path) -> Result<Vec<u8>> {
 fn write_new(path: &Path, data: &[u8], force: bool, secret: bool) -> Result<()> {
     let mut opts = OpenOptions::new();
     opts.write(true);
-    // Owner-only on Unix; Windows user folders are already private.
+    // Owner-only on Unix (applies only to newly created files); Windows user
+    // folders are already private.
     #[cfg(unix)]
     if secret {
         use std::os::unix::fs::OpenOptionsExt;

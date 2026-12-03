@@ -65,3 +65,30 @@ fn refuses_to_overwrite_without_force() {
 
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn keygen_clash_leaves_no_half_pair() {
+    let dir = temp_dir("clash");
+    // e.g. a friend's public key already saved under the same name
+    fs::write(dir.join("carol.pqpub"), b"someone else's key").unwrap();
+
+    assert!(!pqvault(&dir, &["keygen", "carol"]).status.success());
+    assert!(!dir.join("carol.pqkey").exists());
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn secret_key_is_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("perms");
+    assert!(pqvault(&dir, &["keygen", "dave"]).status.success());
+    let mode = fs::metadata(dir.join("dave.pqkey"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    fs::remove_dir_all(&dir).unwrap();
+}

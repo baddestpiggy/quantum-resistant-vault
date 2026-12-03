@@ -74,7 +74,7 @@ fn main() -> Result<()> {
             let mut trace = Vec::new();
             let sealed = vault::encrypt_traced(&public, &read(&file)?, &mut trace)?;
             let out = out.unwrap_or_else(|| append_ext(&file, "vault"));
-            write_new(&out, &sealed, force)?;
+            write_new(&out, &sealed, force, false)?;
             if explain {
                 print_trace(&trace);
             }
@@ -100,7 +100,7 @@ fn main() -> Result<()> {
                 Some(out) => out,
                 None => strip_vault_ext(&file)?,
             };
-            write_new(&out, &plaintext, force)?;
+            write_new(&out, &plaintext, force, false)?;
             println!("Unlocked {} -> {}", file.display(), out.display());
             Ok(())
         }
@@ -112,9 +112,16 @@ fn keygen(name: &Path, force: bool) -> Result<()> {
     let secret = SecretKey::generate();
     let pub_path = append_ext(name, "pqpub");
     let key_path = append_ext(name, "pqkey");
-    // Write the secret first so a failure never leaves a public key without its secret.
-    write_new(&key_path, &secret.to_bytes(), force)?;
-    write_new(&pub_path, &secret.public_key().to_bytes(), force)?;
+    // Check both paths first so a clash never leaves half a key pair behind.
+    if !force {
+        for p in [&key_path, &pub_path] {
+            if p.exists() {
+                bail!("{} already exists (use --force to overwrite)", p.display());
+            }
+        }
+    }
+    write_new(&key_path, &secret.to_bytes(), force, true)?;
+    write_new(&pub_path, &secret.public_key().to_bytes(), force, false)?;
     println!(
         "Key id:      {}",
         vault::to_hex(&secret.public_key().key_id())
@@ -156,9 +163,17 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("reading {}", path.display()))
 }
 
-fn write_new(path: &Path, data: &[u8], force: bool) -> Result<()> {
+fn write_new(path: &Path, data: &[u8], force: bool, secret: bool) -> Result<()> {
     let mut opts = OpenOptions::new();
     opts.write(true);
+    // Owner-only on Unix; Windows user folders are already private.
+    #[cfg(unix)]
+    if secret {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = secret;
     if force {
         opts.create(true).truncate(true);
     } else {

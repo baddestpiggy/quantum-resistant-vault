@@ -12,7 +12,7 @@
 
 pub mod format;
 
-use aes_gcm::aead::{Aead, Generate, KeyInit, Payload};
+use aes_gcm::aead::{Aead, AeadInOut, Generate, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use hkdf::Hkdf;
 use ml_kem::ml_kem_768::{Ciphertext, DecapsulationKey, EncapsulationKey};
@@ -173,16 +173,19 @@ pub fn encrypt_traced(
     };
     let header_bytes = header.to_bytes();
 
+    // Encrypt straight into the output buffer: no separate ciphertext copy.
+    let mut out = Vec::with_capacity(header_bytes.len() + plaintext.len() + format::TAG_LEN);
+    out.extend_from_slice(&header_bytes);
+    out.extend_from_slice(plaintext);
     let cipher = Aes256Gcm::new_from_slice(&aes_key[..]).expect("AES-256 key is 32 bytes");
-    let body = cipher
-        .encrypt(
+    let tag = cipher
+        .encrypt_inout_detached(
             &nonce,
-            Payload {
-                msg: plaintext,
-                aad: &header_bytes,
-            },
+            &header_bytes,
+            (&mut out[format::HEADER_LEN..]).into(),
         )
         .map_err(|_| VaultError::EncryptionFailed)?;
+    out.extend_from_slice(&tag);
     trace.push(Step::new(
         "AES-256-GCM encrypt",
         format!(
@@ -195,9 +198,6 @@ pub fn encrypt_traced(
         ),
     ));
 
-    let mut out = Vec::with_capacity(header_bytes.len() + body.len());
-    out.extend_from_slice(&header_bytes);
-    out.extend_from_slice(&body);
     trace.push(Step::new(
         "Write vault",
         format!(

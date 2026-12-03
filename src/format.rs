@@ -42,6 +42,9 @@ pub const SEED_LEN: usize = 64;
 
 pub const HEADER_LEN: usize = 4 + 1 + 1 + KEY_ID_LEN + KEM_CIPHERTEXT_LEN + NONCE_LEN;
 const KEY_PREFIX_LEN: usize = 4 + 1 + 1 + 1;
+const KEY_ID_AT: usize = 6;
+const KEM_CT_AT: usize = KEY_ID_AT + KEY_ID_LEN;
+const NONCE_AT: usize = KEM_CT_AT + KEM_CIPHERTEXT_LEN;
 
 /// The unencrypted (but authenticated) front of a vault file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,17 +56,16 @@ pub struct Header {
 
 impl Header {
     pub fn to_bytes(&self) -> [u8; HEADER_LEN] {
-        let mut out = [0u8; HEADER_LEN];
-        let mut w = Writer {
-            buf: &mut out,
-            pos: 0,
-        };
-        w.put(VAULT_MAGIC);
-        w.put(&[FORMAT_VERSION, KEM_ML_KEM_768]);
-        w.put(&self.key_id);
-        w.put(&self.kem_ciphertext);
-        w.put(&self.nonce);
-        out
+        [
+            &VAULT_MAGIC[..],
+            &[FORMAT_VERSION, KEM_ML_KEM_768],
+            &self.key_id,
+            &self.kem_ciphertext,
+            &self.nonce,
+        ]
+        .concat()
+        .try_into()
+        .unwrap()
     }
 
     /// Splits a vault file into its parsed header, the raw header bytes (used
@@ -82,14 +84,10 @@ impl Header {
         if header_bytes[5] != KEM_ML_KEM_768 {
             return Err(VaultError::UnsupportedKem(header_bytes[5]));
         }
-        let mut r = Reader {
-            buf: header_bytes,
-            pos: 6,
-        };
         let header = Header {
-            key_id: r.take(),
-            kem_ciphertext: r.take(),
-            nonce: r.take(),
+            key_id: header_bytes[KEY_ID_AT..KEM_CT_AT].try_into().unwrap(),
+            kem_ciphertext: header_bytes[KEM_CT_AT..NONCE_AT].try_into().unwrap(),
+            nonce: header_bytes[NONCE_AT..].try_into().unwrap(),
         };
         Ok((header, header_bytes, body))
     }
@@ -144,29 +142,4 @@ pub fn decode_key(kind: KeyKind, data: &[u8]) -> Result<&[u8], VaultError> {
         return Err(VaultError::InvalidKeyFile("wrong key length"));
     }
     Ok(payload)
-}
-
-struct Writer<'a> {
-    buf: &'a mut [u8],
-    pos: usize,
-}
-
-impl Writer<'_> {
-    fn put(&mut self, bytes: &[u8]) {
-        self.buf[self.pos..self.pos + bytes.len()].copy_from_slice(bytes);
-        self.pos += bytes.len();
-    }
-}
-
-struct Reader<'a> {
-    buf: &'a [u8],
-    pos: usize,
-}
-
-impl Reader<'_> {
-    fn take<const N: usize>(&mut self) -> [u8; N] {
-        let out = self.buf[self.pos..self.pos + N].try_into().unwrap();
-        self.pos += N;
-        out
-    }
 }

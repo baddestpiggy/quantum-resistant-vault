@@ -102,6 +102,21 @@ fn secret_key_is_owner_only() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn keygen_force_replaces_dangling_symlink() {
+    let dir = temp_dir("symlink");
+    std::os::unix::fs::symlink(dir.join("gone"), dir.join("frank.pqkey")).unwrap();
+
+    assert!(pqvault(&dir, &["keygen", "frank", "--force"])
+        .status
+        .success());
+    let meta = fs::symlink_metadata(dir.join("frank.pqkey")).unwrap();
+    assert!(meta.file_type().is_file());
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[cfg(windows)]
 #[test]
 fn keygen_force_keeps_old_pair_if_public_key_is_in_use() {

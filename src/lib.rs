@@ -145,6 +145,7 @@ pub fn encrypt_traced(
     ));
 
     let (kem_ct, shared) = public.ek.encapsulate();
+    let shared = Zeroizing::new(shared);
     trace.push(Step::new(
         "ML-KEM-768 encapsulate",
         format!(
@@ -235,7 +236,7 @@ pub fn decrypt_traced(
     }
 
     let kem_ct = Ciphertext::try_from(&header.kem_ciphertext[..]).unwrap();
-    let shared = secret.dk.decapsulate(&kem_ct);
+    let shared = Zeroizing::new(secret.dk.decapsulate(&kem_ct));
     trace.push(Step::new(
         "ML-KEM-768 decapsulate",
         format!(

@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 use quantum_resistant_vault::format::{self, Header};
 use quantum_resistant_vault::{self as vault, PublicKey, SecretKey, Step};
+use zeroize::Zeroizing;
 
 /// Post-quantum file vault: ML-KEM-768 key exchange + AES-256-GCM.
 #[derive(Parser)]
@@ -88,7 +89,7 @@ fn main() -> Result<()> {
             explain,
             force,
         } => {
-            let secret = SecretKey::from_bytes(&read(&key)?)
+            let secret = SecretKey::from_bytes(&Zeroizing::new(read(&key)?))
                 .with_context(|| format!("loading secret key {}", key.display()))?;
             let mut trace = Vec::new();
             let result = vault::decrypt_traced(&secret, &read(&file)?, &mut trace);
@@ -116,7 +117,8 @@ fn keygen(name: &Path, force: bool) -> Result<()> {
     // fails, the old secret key is still there. New files are then created
     // fresh, so the secret key always gets owner-only permissions.
     for p in [&pub_path, &key_path] {
-        if p.exists() {
+        // symlink_metadata also sees a dangling symlink, which exists() misses.
+        if p.symlink_metadata().is_ok() {
             if !force {
                 bail!("{} already exists (use --force to overwrite)", p.display());
             }

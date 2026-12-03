@@ -84,7 +84,9 @@ Error: authentication failed: the file has been modified or corrupted
 
 - **Fresh key for every file:** each encryption runs a new encapsulation, so no two files share an AES key.
 - **The header is authenticated:** the full header (version, algorithm, key id, KEM ciphertext, nonce) is the AES-GCM associated data. Changing any byte of the file makes decryption fail.
-- **Seed-based secret keys:** the `.pqkey` file stores only the 64-byte seed that FIPS 203 recommends, not the 2400-byte expanded key. Secret material is zeroed in memory after use.
+- **Seed-based secret keys:** the `.pqkey` file stores only the 64-byte seed that FIPS 203 recommends, not the 2400-byte expanded key. The seed, the shared secret, the AES key and
+  AES's expanded round keys are zeroed in memory after use. The decrypted file
+  contents are not.
 - **Clear wrong-key errors:** the header records an 8-byte key id (a SHA-256 prefix of the public key), so a wrong key gives a readable error. A forged key id still fails authentication, as covered by the tests.
 
 ### Vault file format (v1)
